@@ -1,0 +1,128 @@
+import pandas as pd
+import plotly.express as px
+import warnings
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+# Load file - Change this depending on your file location
+df = pd.read_excel(
+    "data/undesa_pd_2024_ims_stock_by_sex_destination_and_origin.xlsx",
+    header=10
+)
+
+# Keep only needed columns
+df_clean = df[[
+    'Region, development group, country or area of destination',
+    'Region, development group, country or area of origin',
+    1990,
+    1995,
+    2000,
+    2005,
+    2010,
+    2015,
+    2020,
+    2024
+]].copy()
+
+# Rename columns
+df_clean.columns = [
+    'destination',
+    'origin',
+    '1990',
+    '1995',
+    '2000',
+    '2005',
+    '2010',
+    '2015',
+    '2020',
+    '2024'
+]
+
+# Convert numbers
+years = ['1990', '1995', '2000', '2005', '2010', '2015', '2020', '2024']
+
+for year in years:
+    df_clean[year] = (
+        df_clean[year]
+        .astype(str)
+        .str.replace(" ", "", regex=False)
+    )
+    df_clean[year] = pd.to_numeric(
+        df_clean[year],
+        errors='coerce'
+    )
+
+# Remove rows with missing destination/origin
+df_clean = df_clean.dropna(
+    subset=['destination', 'origin']
+)
+
+# =========================================================
+# NEW FILTER: KEEP ONLY IRAQ AS THE ORIGIN
+# =========================================================
+iraq_df = df_clean[
+    df_clean['origin'] == 'Iraq'
+]
+
+remove_words = [
+    'World', 'regions', 'income', 'AFRICA', 'ASIA', 'EUROPE', 
+    'OCEANIA', 'Others', 'developed', 'developing', 'landlocked', 'countries',
+    # Changed 'AMERICA' to specific UN regional block titles
+    'Latin America', 'North America', 'Northern America' 
+]
+
+# Clean up regional summaries from the destination column
+for word in remove_words:
+    iraq_df = iraq_df[
+        ~iraq_df['destination'].str.contains(
+            word,
+            case=False,
+            na=False
+        )
+    ]
+
+# Remove destinations written fully in capital letters (UN regional headers)
+iraq_df = iraq_df[
+    ~iraq_df['destination'].str.isupper()
+]
+
+# Sort by the latest 2024 migration value
+iraq_df = iraq_df.sort_values(
+    by='2024',
+    ascending=False
+)
+
+iraq_df['destination'] = iraq_df['destination'].replace('Türkiye', 'Turkey')
+iraq_df=iraq_df.drop_duplicates(subset=['destination'],keep='last')
+iraq_df.head(10)
+
+
+# 2. Build the map
+fig = px.choropleth(
+    iraq_long,
+    locations="destination",        
+    locationmode="country names",   
+    color="migrants",               
+    hover_name="destination",       
+    animation_frame="year",         
+    title="The Global Shift of Iraqi Migrant Stocks (1990 - 2024)",
+    color_continuous_scale=px.colors.sequential.YlOrRd,
+    range_color=[0, 200000]         
+)
+
+# 3. Enhance map styling and color empty/origin land
+fig.update_layout(
+    geo=dict(
+        showframe=False, 
+        showcoastlines=True,
+        projection_type="equirectangular",
+        
+        # This colors all countries with 0 migrants (including Iraq) a soft grey
+        # so Iraq is visible as a solid shape instead of a missing hole
+        landcolor="#dcdcdc",       
+    ),
+    width=1000,
+    height=600
+)
+
+fig.show(renderer="notebook")
+
+
